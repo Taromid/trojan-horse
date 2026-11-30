@@ -1,0 +1,1841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trojan Horse | Vladislav Filipchik, BSU FAMCS</title>
+  <meta property="og:title" content="Trojan Horse | Vladislav Filipchik, BSU FAMCS" />
+  <meta property="og:description" content="How disguised malware uses human trust, real-world attacks, and everyday defense." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://taromid.github.io/trojan-horse/" />
+  <meta property="og:image" content="https://taromid.github.io/trojan-horse/preview.png" />
+  <meta property="og:image:width" content="1920" />
+  <meta property="og:image:height" content="1080" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://taromid.github.io/trojan-horse/preview.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #101319;
+      --surface: #171c25;
+      --surface-alt: #1d2330;
+      --ink: #eff3f8;
+      --ink-secondary: #a8b3c5;
+      --ink-muted: #768399;
+      --line: rgba(255, 255, 255, 0.09);
+      --line-strong: rgba(255, 255, 255, 0.16);
+      --blue: #5b9cf6;
+      --blue-soft: rgba(91, 156, 246, 0.11);
+      --blue-border: rgba(91, 156, 246, 0.32);
+      --blue-text: #9bc4ff;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --serif: 'Newsreader', Georgia, serif;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .deck {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: clamp(36px, 5vh, 58px) clamp(38px, 5vw, 76px) 68px;
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(8px);
+      transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0.3s;
+      overflow: hidden;
+    }
+
+    .slide.active {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .slide-inner {
+      width: 100%;
+      max-width: 1280px;
+      height: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .slide-header {
+      margin-bottom: clamp(18px, 2.8vh, 30px);
+      flex-shrink: 0;
+    }
+
+    .slide-title {
+      font-size: clamp(29px, 3.1vw, 42px);
+      font-weight: 700;
+      line-height: 1.14;
+      color: var(--ink);
+      text-wrap: balance;
+    }
+
+    .bottom-bar {
+      position: fixed;
+      left: clamp(38px, 5vw, 76px);
+      right: clamp(38px, 5vw, 76px);
+      bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 50;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .timer-readout {
+      display: none;
+      color: var(--blue-text);
+      font-family: var(--mono);
+      font-size: 12.5px;
+    }
+
+    .timer-readout.visible {
+      display: inline;
+    }
+
+    .bar-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
+
+    .bar-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--ink-secondary);
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+    }
+
+    .bar-btn:hover:not(:disabled) {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--line);
+    }
+
+    .bar-btn:disabled {
+      opacity: 0.25;
+      cursor: default;
+    }
+
+    .slide-num {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin-right: 10px;
+    }
+
+    .progress-line {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: var(--line);
+      z-index: 60;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 8.333%;
+      background: var(--blue);
+      transition: width 0.35s ease;
+    }
+
+    .media-frame {
+      position: relative;
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .media-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .media-frame.contain {
+      background: #131720;
+      border: 1px solid var(--line);
+      padding: 8px;
+    }
+
+    .media-frame.contain img {
+      object-fit: contain;
+      border-radius: 4px;
+    }
+
+    .media-frame.light-shot {
+      background: #ffffff;
+      padding: 10px;
+    }
+
+    .media-frame.light-shot img {
+      object-fit: contain;
+    }
+
+    .caption {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin-top: 10px;
+      line-height: 1.46;
+    }
+
+    .code-inline {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      background: var(--surface-alt);
+      color: var(--blue-text);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+
+    .fact-url-box {
+      margin-top: 14px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-top: 2px solid var(--blue);
+      border-radius: 0 0 10px 10px;
+      padding: 14px 18px;
+      flex-shrink: 0;
+    }
+
+    .fact-url-head {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+
+    .fact-url-body {
+      font-size: 13.8px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
+
+    .fact-tech-card {
+      background: #131822;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      padding: 14px 18px;
+    }
+
+    .fact-tech-label {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--blue-text);
+      margin-bottom: 6px;
+    }
+
+    .fact-tech-text {
+      font-size: 13.8px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
+
+    .fact-tint {
+      background: var(--blue-soft);
+      border-left: 3px solid var(--blue);
+      border-radius: 0 10px 10px 0;
+      padding: 13px 16px;
+    }
+
+    .fact-tint-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--blue-text);
+      margin-bottom: 4px;
+    }
+
+    .fact-tint-text {
+      font-size: 13.8px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
+
+    .fact-metric-strip {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 16px;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 16px;
+    }
+
+    .fact-metric-num {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue-text);
+      padding-right: 16px;
+      border-right: 1px solid var(--line-strong);
+      white-space: nowrap;
+    }
+
+    .fact-metric-text {
+      font-size: 13.4px;
+      line-height: 1.46;
+      color: var(--ink-secondary);
+    }
+
+    .fact-update-card {
+      background: var(--surface);
+      border: 1px solid var(--blue-border);
+      border-radius: 10px;
+      padding: 14px 18px;
+    }
+
+    .fact-update-head {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--blue-text);
+      margin-bottom: 5px;
+    }
+
+    .fact-update-text {
+      font-size: 13.8px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
+
+    .fact-tip {
+      margin-top: 14px;
+      background: var(--surface-alt);
+      border-radius: 10px;
+      padding: 15px 18px;
+      flex-shrink: 0;
+    }
+
+    .fact-tip-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 5px;
+    }
+
+    .fact-tip-text {
+      font-size: 13.6px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
+
+    .s1-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.2fr 0.85fr;
+      gap: clamp(32px, 5vw, 72px);
+      align-items: center;
+    }
+
+    .s1-title {
+      font-size: clamp(54px, 6.5vw, 86px);
+      font-weight: 700;
+      line-height: 1.02;
+      color: var(--ink);
+      margin-bottom: 18px;
+    }
+
+    .s1-lead {
+      font-size: clamp(18px, 1.6vw, 21px);
+      line-height: 1.5;
+      color: var(--ink-secondary);
+      max-width: 42ch;
+      margin-bottom: clamp(36px, 5.5vh, 60px);
+    }
+
+    .s1-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .s1-name {
+      font-size: 19px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .s1-group {
+      font-size: 15px;
+      color: var(--ink-secondary);
+    }
+
+    .s1-place {
+      font-size: 14px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    .s1-right {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .bsu-plate {
+      width: 100%;
+      max-width: 430px;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 32px 38px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .bsu-plate img {
+      width: 100%;
+      height: auto;
+      display: block;
+      object-fit: contain;
+    }
+
+    .s1-uni {
+      text-align: center;
+      font-size: 14.5px;
+      line-height: 1.55;
+      color: var(--ink-secondary);
+      max-width: 36ch;
+    }
+
+    .s2-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 40px;
+      min-height: 0;
+    }
+
+    .s2-photo-col {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .s2-photo-col .media-frame {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .s2-text-col {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 22px;
+      padding: 2px 0;
+    }
+
+    .s2-points {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .s2-point h3 {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 5px;
+    }
+
+    .s2-point p {
+      font-size: 15px;
+      line-height: 1.54;
+      color: var(--ink-secondary);
+      max-width: 46ch;
+    }
+
+    .quote-block {
+      background: var(--surface);
+      border-left: 2px solid var(--blue);
+      border-radius: 0 10px 10px 0;
+      padding: 16px 20px;
+    }
+
+    .quote-block blockquote {
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 18px;
+      line-height: 1.45;
+      color: var(--ink);
+      margin-bottom: 8px;
+    }
+
+    .quote-block cite {
+      font-style: normal;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    .s3-stack {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 24px;
+      min-height: 0;
+    }
+
+    .cmp-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15.5px;
+    }
+
+    .cmp-table th {
+      text-align: left;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line-strong);
+    }
+
+    .cmp-table th.col-trojan {
+      color: var(--blue-text);
+    }
+
+    .cmp-table td {
+      padding: 15px 16px;
+      border-bottom: 1px solid var(--line);
+      color: var(--ink-secondary);
+    }
+
+    .cmp-table td:first-child {
+      font-weight: 600;
+      color: var(--ink);
+      width: 21%;
+    }
+
+    .cmp-table td.col-trojan {
+      background: var(--blue-soft);
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    .s3-bottom {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 0.72fr 1.28fr;
+      gap: 28px;
+      align-items: center;
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 18px 24px;
+    }
+
+    .s3-bottom .media-frame {
+      height: 100%;
+      max-height: 195px;
+    }
+
+    .s3-story h3 {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 7px;
+    }
+
+    .s3-story p {
+      font-size: 14.5px;
+      line-height: 1.56;
+      color: var(--ink-secondary);
+      max-width: 58ch;
+    }
+
+    .s4-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+      gap: 42px;
+      min-height: 0;
+      align-items: stretch;
+    }
+
+    .route-list {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .route-row {
+      padding: 14px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .route-row:first-child {
+      padding-top: 0;
+    }
+
+    .route-row:last-child {
+      border-bottom: none;
+    }
+
+    .route-row h3 {
+      font-size: 17.5px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 5px;
+    }
+
+    .route-row p {
+      font-size: 14.5px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
+
+    .s4-visual {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .s4-visual .media-frame {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .s5-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.16fr 0.84fr;
+      gap: 38px;
+      min-height: 0;
+    }
+
+    .s5-stage-col {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .s5-stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #141923;
+      border: 1px solid var(--line);
+    }
+
+    .s5-img-layer {
+      position: absolute;
+      inset: 0;
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transform: scale(0.985);
+      transition: opacity 0.55s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+      pointer-events: none;
+    }
+
+    .s5-img-layer.light-bg {
+      background: #ffffff;
+    }
+
+    .s5-img-layer.show {
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: auto;
+    }
+
+    .s5-img-layer img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      border-radius: 4px;
+    }
+
+    .s5-caption {
+      min-height: 46px;
+      margin-top: 12px;
+      font-size: 13.5px;
+      line-height: 1.48;
+      color: var(--ink-secondary);
+      transition: opacity 0.3s ease;
+    }
+
+    .s5-list {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .cat-btn {
+      position: relative;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-left: 2px solid var(--line-strong);
+      border-radius: 0 10px 10px 0;
+      padding: 14px 18px;
+      cursor: pointer;
+      font-family: var(--sans);
+      opacity: 0.52;
+      transition: opacity 0.35s ease, background 0.35s ease, border-color 0.35s ease, transform 0.35s ease;
+      overflow: hidden;
+    }
+
+    .cat-btn:hover {
+      opacity: 0.85;
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .cat-btn.active {
+      opacity: 1;
+      background: var(--surface);
+      border-left-color: var(--blue);
+      transform: translateX(4px);
+    }
+
+    .cat-btn h3 {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 5px;
+    }
+
+    .cat-btn p {
+      font-size: 14px;
+      line-height: 1.48;
+      color: var(--ink-secondary);
+    }
+
+    .cat-timer-bar {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 2px;
+      width: 0%;
+      background: var(--blue);
+    }
+
+    .cat-btn.active .cat-timer-bar {
+      animation: catFill 8.5s linear forwards;
+    }
+
+    @keyframes catFill {
+      from { width: 0%; }
+      to { width: 100%; }
+    }
+
+    .s6-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 0.98fr 1.02fr;
+      gap: 40px;
+      min-height: 0;
+    }
+
+    .hood-col {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 2px 0;
+    }
+
+    .hood-item h3 {
+      font-size: 17.5px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 5px;
+    }
+
+    .hood-item p {
+      font-size: 14.5px;
+      line-height: 1.52;
+      color: var(--ink-secondary);
+      max-width: 48ch;
+    }
+
+    .s6-right {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .s6-right .media-frame {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .case-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 0.86fr 1.14fr;
+      gap: 38px;
+      min-height: 0;
+    }
+
+    .case-grid.media-left {
+      grid-template-columns: 1.1fr 0.9fr;
+    }
+
+    .case-info {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 2px 0;
+    }
+
+    .stat-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    .big-num {
+      font-size: clamp(32px, 3.4vw, 46px);
+      font-weight: 700;
+      line-height: 1.05;
+      color: var(--blue-text);
+    }
+
+    .big-lbl {
+      font-size: 13.5px;
+      line-height: 1.4;
+      color: var(--ink-secondary);
+      margin-top: 5px;
+    }
+
+    .case-body {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      font-size: 14.8px;
+      line-height: 1.54;
+      color: var(--ink-secondary);
+    }
+
+    .case-media {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .case-media .media-frame {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .timeline-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+    }
+
+    .timeline-row strong {
+      display: block;
+      font-size: 14.5px;
+      color: var(--ink);
+      margin-bottom: 2px;
+    }
+
+    .timeline-row span {
+      font-size: 12.8px;
+      color: var(--ink-muted);
+    }
+
+    .s10-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.12fr 0.88fr;
+      gap: 40px;
+      min-height: 0;
+    }
+
+    .mitigation-list {
+      list-style: none;
+      counter-reset: step;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .mitigation-list li {
+      counter-increment: step;
+      display: grid;
+      grid-template-columns: 34px 1fr;
+      gap: 10px;
+      align-items: baseline;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .mitigation-list li:last-child {
+      border-bottom: none;
+    }
+
+    .mitigation-list li::before {
+      content: "0" counter(step);
+      font-family: var(--mono);
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--blue);
+    }
+
+    .mitigation-list strong {
+      display: block;
+      font-size: 16.5px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 3px;
+    }
+
+    .mitigation-list span {
+      font-size: 14.3px;
+      color: var(--ink-secondary);
+      line-height: 1.46;
+    }
+
+    .s10-right {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .s10-right .media-frame {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .s11-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 0.92fr 1.08fr;
+      gap: 44px;
+      align-items: center;
+      min-height: 0;
+    }
+
+    .s11-left {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 18px;
+    }
+
+    .s11-title {
+      font-size: clamp(46px, 5.4vw, 72px);
+      font-weight: 700;
+      line-height: 1.06;
+      color: var(--ink);
+      text-wrap: balance;
+    }
+
+    .s11-gallery {
+      height: 100%;
+      max-height: 520px;
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 18px;
+      min-height: 0;
+    }
+
+    .s11-photo-card {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .s11-photo-card .media-frame {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .ref-wrap {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 10px;
+    }
+
+    .ref-list {
+      list-style: none;
+      counter-reset: ref;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      font-size: 13.2px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+      max-width: 112ch;
+    }
+
+    .ref-list li {
+      counter-increment: ref;
+      padding-left: 28px;
+      position: relative;
+    }
+
+    .ref-list li::before {
+      content: counter(ref) ".";
+      position: absolute;
+      left: 0;
+      color: var(--blue);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ref-list a {
+      color: var(--ink);
+      text-decoration: underline;
+      text-decoration-color: rgba(255, 255, 255, 0.25);
+      text-underline-offset: 3px;
+      word-break: break-all;
+    }
+
+    .ref-list a:hover {
+      color: var(--blue-text);
+      text-decoration-color: var(--blue-text);
+    }
+
+    .ref-note {
+      margin-top: 18px;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    .overview-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 13, 18, 0.94);
+      backdrop-filter: blur(10px);
+      z-index: 100;
+      display: none;
+      flex-direction: column;
+      padding: 36px 52px;
+      overflow-y: auto;
+    }
+
+    .overview-modal.open {
+      display: flex;
+    }
+
+    .overview-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+    }
+
+    .overview-head h2 {
+      font-size: 20px;
+      font-weight: 600;
+    }
+
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      max-width: 1260px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .ov-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 16px;
+      text-align: left;
+      cursor: pointer;
+      color: var(--ink);
+      font-family: var(--sans);
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .ov-card:hover, .ov-card.current {
+      border-color: var(--blue);
+      background: var(--surface-alt);
+    }
+
+    .ov-num {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--blue);
+      margin-bottom: 6px;
+    }
+
+    .ov-title {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    @media (max-width: 960px) {
+      .slide { padding: 28px 22px 72px; overflow-y: auto; }
+      .s1-grid, .s2-grid, .s3-bottom, .s4-grid, .s5-grid, .s6-grid, .case-grid, .case-grid.media-left, .s10-grid, .s11-grid, .s11-gallery {
+        grid-template-columns: 1fr;
+      }
+      .overview-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media print {
+      @page {
+        size: 13.333in 7.5in;
+        margin: 0;
+      }
+      html, body {
+        height: auto;
+        overflow: visible;
+        background: var(--bg) !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .deck { position: static; }
+      .slide {
+        position: relative !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        transform: none !important;
+        width: 13.333in;
+        height: 7.5in;
+        page-break-after: always;
+        break-after: page;
+        padding: 44px 60px;
+      }
+      .bottom-bar, .progress-line, .overview-modal {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <main class="deck">
+
+    <section class="slide active" data-title="Trojan Horse">
+      <div class="slide-inner">
+        <div class="s1-grid">
+          <div>
+            <h1 class="s1-title">Trojan Horse</h1>
+            <p class="s1-lead">
+              How disguised malware uses human trust, real-world attacks, and everyday defense.
+            </p>
+            <div class="s1-meta">
+              <div class="s1-name">Vladislav Filipchik</div>
+              <div class="s1-group">2nd Year, 3rd Term, Group 1</div>
+              <div class="s1-place">Minsk, 2026</div>
+            </div>
+          </div>
+
+          <div class="s1-right">
+            <div class="bsu-plate">
+              <img
+                src="https://bsu.by/upload/653933.jpg"
+                alt="Belarusian State University official English logo"
+                onerror="this.style.display='none'; document.getElementById('bsuFallback').style.display='block';"
+              />
+              <div id="bsuFallback" style="display:none; color:#0b2a5b; font-weight:700; font-size:20px; text-align:center;">
+                Belarusian State University
+              </div>
+            </div>
+            <div class="s1-uni">
+              Belarusian State University<br />
+              Faculty of Applied Mathematics and Computer Science (FAMCS)
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="What Is a Trojan Horse?">
+      <div class="slide-inner">
+        <header class="slide-header">
+          <h2 class="slide-title">What Is a Trojan Horse?</h2>
+        </header>
+
+        <div class="s2-grid">
+          <div class="s2-photo-col">
+            <div class="media-frame">
+              <img src="https://media.cnn.com/api/v1/images/stellar/prod/230510110102-trojan-horse-tz.jpg?c=original" alt="Wooden Trojan Horse replica in Canakkale, Turkey" />
+            </div>
+            <div class="caption">Wooden Trojan Horse replica in Canakkale, near ancient Troy.</div>
+          </div>
+
+          <div class="s2-text-col">
+            <div class="s2-points">
+              <div class="s2-point">
+                <h3>The disguise</h3>
+                <p>A Trojan presents itself as something normal and useful, such as a free game, a PDF invoice, or a cracked editor.</p>
+              </div>
+              <div class="s2-point">
+                <h3>The hidden payload</h3>
+                <p>Nothing happens until you launch it yourself. Once opened, the hidden malicious code starts working quietly in the background.</p>
+              </div>
+              <div class="s2-point">
+                <h3>Older than the Web</h3>
+                <p>The term entered computer security in a 1974 U.S. Air Force vulnerability study on the Multics operating system, long before home PCs.</p>
+              </div>
+            </div>
+
+            <div class="quote-block">
+              <blockquote>"To what extent should one trust a statement that a program is free of Trojan horses? Perhaps it is more important to trust the people who wrote the software."</blockquote>
+              <cite>Ken Thompson, Turing Award Lecture (1983)</cite>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Trojan vs. Virus vs. Worm">
+      <div class="slide-inner">
+        <header class="slide-header">
+          <h2 class="slide-title">Trojan Horse vs. Virus vs. Worm</h2>
+        </header>
+
+        <div class="s3-stack">
+          <table class="cmp-table">
+            <thead>
+              <tr>
+                <th>Property</th>
+                <th class="col-trojan">Trojan Horse</th>
+                <th>Computer Virus</th>
+                <th>Computer Worm</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Self-replicates</td>
+                <td class="col-trojan">No</td>
+                <td>Yes, inside other files</td>
+                <td>Yes, automatically</td>
+              </tr>
+              <tr>
+                <td>How it spreads</td>
+                <td class="col-trojan">User downloads and runs it</td>
+                <td>Victim opens an infected file</td>
+                <td>Moves across networks on its own</td>
+              </tr>
+              <tr>
+                <td>Weakest link</td>
+                <td class="col-trojan">Human trust</td>
+                <td>Shared executables and macros</td>
+                <td>Unpatched network software</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="s3-bottom">
+            <div class="media-frame">
+              <img src="https://media.kasperskydaily.com/wp-content/uploads/sites/86/2013/11/05201715/morris.jpeg" alt="Morris Internet Worm source code floppy disk at Computer History Museum" />
+            </div>
+            <div class="s3-story">
+              <h3>The 1988 Morris Worm: why the difference matters</h3>
+              <p>
+                This floppy disk at the Computer History Museum holds the 99-line Morris Worm, which spread automatically and slowed down roughly 10% of the early Internet overnight. A Trojan never copies itself like that; it only gets in when a person decides to trust and run it.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="How Trojans Reach Your Device">
+      <div class="slide-inner">
+        <header class="slide-header">
+          <h2 class="slide-title">How Trojans Reach Your Device</h2>
+        </header>
+
+        <div class="s4-grid">
+          <div class="route-list">
+            <div class="route-row">
+              <h3>Phishing emails</h3>
+              <p>Messages disguised as a bank, delivery courier, or coworker with a fake attachment or link.</p>
+            </div>
+            <div class="route-row">
+              <h3>Pirated software</h3>
+              <p>Cracked games, patched editors, and free Windows activators bundled with hidden Trojans.</p>
+            </div>
+            <div class="route-row">
+              <h3>Malvertising</h3>
+              <p>Paid search ads that push a cloned download site above the real official page in Google results.</p>
+            </div>
+            <div class="route-row">
+              <h3>Fake pop-ups and USB drives</h3>
+              <p>Urgent browser update alerts on untrusted pages, or infected flash drives plugged into a computer.</p>
+            </div>
+          </div>
+
+          <div class="s4-visual">
+            <div class="media-frame light-shot">
+              <img src="https://www.malwarebytes.com/wp-content/uploads/sites/2/2023/01/easset_upload_file93968_255951_e.png" alt="Real versus fake Google Sponsored ad for 1Password" />
+            </div>
+            <div class="fact-url-box">
+              <div class="fact-url-head">Look closely at the domain</div>
+              <p class="fact-url-body">
+                Attackers clone trusted brands in Google ads by adding just one word (<span class="code-inline">start1password.com</span> above the real <span class="code-inline">1password.com</span>). Nearly 90% of cyber threats begin with phishing or social engineering.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="What Happens After It Runs">
+      <div class="slide-inner">
+        <header class="slide-header">
+          <h2 class="slide-title">What Happens After It Runs</h2>
+        </header>
+
+        <div class="s5-grid">
+          <div class="s5-stage-col">
+            <div class="s5-stage" id="s5Stage">
+              <div class="s5-img-layer show">
+                <img src="https://any.run/malware-trends/images/remtree.png" alt="Sandbox process tree showing invoice_a_202.exe launching Remcos RAT" />
+              </div>
+              <div class="s5-img-layer light-bg">
+                <img src="https://web-assets.esetstatic.com/wls/2016/03/Screen-Shot-2016-03-04-at-15.26.19.png" alt="Fake banking Trojan login overlays imitating PayPal, Westpac, BNZ, and ANZ" />
+              </div>
+              <div class="s5-img-layer">
+                <img src="https://flare.io/wp-content/uploads/Redline-Infostealer-Ad-TG.png" alt="Underground Telegram ad listing RedLine Stealer features for passwords, cookies, and crypto wallets" />
+              </div>
+              <div class="s5-img-layer light-bg">
+                <img src="https://www.trendmicro.com/content/dam/trendmicro/global/en/research/21/h/lockbit-2-0/figure%203%20lockbit%20screenshot%20ransom%20note.png" alt="LockBit ransomware desktop screen after a downloader deploys encryption malware" />
+              </div>
+            </div>
+            <div class="s5-caption" id="s5Caption">
+              Real sandbox trace: a file disguised as <span class="code-inline">invoice_a_202.exe</span> quietly runs a hidden script and launches the Remcos Remote Access Trojan.
+            </div>
+          </div>
+
+          <div class="s5-list" id="s5List">
+            <button class="cat-btn active" type="button" data-idx="0">
+              <h3>Backdoor virus (RAT)</h3>
+              <p>Gives remote control over the PC: attackers can view the screen, copy files, and run commands.</p>
+              <div class="cat-timer-bar"></div>
+            </button>
+
+            <button class="cat-btn" type="button" data-idx="1">
+              <h3>Banking Trojan</h3>
+              <p>Waits until you open online banking, then steals login credentials or alters wire transfers.</p>
+              <div class="cat-timer-bar"></div>
+            </button>
+
+            <button class="cat-btn" type="button" data-idx="2">
+              <h3>Infostealer and keylogger</h3>
+              <p>Harvests saved browser passwords, session cookies, and crypto wallets while logging typed keystrokes.</p>
+              <div class="cat-timer-bar"></div>
+            </button>
+
+            <button class="cat-btn" type="button" data-idx="3">
+              <h3>Downloader Trojan</h3>
+              <p>Stays quiet and low-profile at first, then installs heavier malware such as ransomware.</p>
+              <div class="cat-timer-bar"></div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="C2 Servers and Evasion Techniques">
+      <div class="slide-inner">
+        <header class="slide-header">
+          <h2 class="slide-title">C2 Servers and Evasion Techniques</h2>
+        </header>
+
+        <div class="s6-grid">
+          <div class="hood-col">
+            <div class="hood-item">
+              <h3>Command-and-Control (C2) servers</h3>
+              <p>After infection, the Trojan calls home to a remote server so the attacker can send instructions and exfiltrate stolen files and credentials.</p>
+            </div>
+            <div class="hood-item">
+              <h3>Obfuscation techniques</h3>
+              <p>Authors encrypt or scramble strings and code structures (MITRE ATT&amp;CK T1027) so signature-based antivirus scanners fail to recognize known patterns.</p>
+            </div>
+            <div class="hood-item">
+              <h3>Virtual machine and sandbox checks</h3>
+              <p>Before running its payload, a modern Trojan checks whether it is inside a security analyst's test lab and pauses malicious actions if detected.</p>
+            </div>
+
+            <div class="fact-tech-card">
+              <div class="fact-tech-label">Anti-sandbox trick</div>
+              <p class="fact-tech-text">
+                Some modern infostealers even apply trigonometry to mouse cursor paths to tell a real human user apart from an automated analysis sandbox.
+              </p>
+            </div>
+          </div>
+
+          <div class="s6-right">
+            <div class="media-frame contain">
+              <img src="https://forum.glasswire.com/uploads/default/original/2X/b/bd07a65f0359923f486bc32928494380df705aac.png" alt="Real Windows Defender Trojan threat quarantined alert" />
+            </div>
+            <div class="caption">
+              Real Windows Defender alert catching a registry-level Trojan attempting to execute remote commands and alter firewall rules.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Case 1: Zeus Banking Trojan">
+      <div class="slide-inner">
+        <header class="slide-header">
+          <h2 class="slide-title">Case 1: Zeus Banking Trojan (2007–2011)</h2>
+        </header>
+
+        <div class="case-grid">
+          <div class="case-info">
+            <div class="stat-pair">
+              <div>
+                <div class="big-num tabular">$100M+</div>
+                <div class="big-lbl">Estimated financial losses</div>
+              </div>
+              <div>
+                <div class="big-num tabular">3.6M</div>
+                <div class="big-lbl">Infected Windows PCs in the US</div>
+              </div>
+            </div>
+
+            <div class="case-body">
+              <p>Discovered in 2007, Zeus was sold as a ready-made toolkit on criminal forums, letting attackers build custom banking Trojans without writing code from scratch.</p>
+              <p>When its source code leaked online in 2011, dozens of newer banking Trojans such as GameOver Zeus and Citadel reused its architecture.</p>
+            </div>
+
+            <div class="fact-tint">
+              <div class="fact-tint-title">Beyond home users</div>
+              <p class="fact-tint-text">
+                Alongside individuals and small firms, Zeus campaigns stole credentials linked to major organizations including NASA, Bank of America, Oracle, and Cisco.
+              </p>
+            </div>
+          </div>
+
+          <div class="case-media">
+            <div class="media-frame light-shot">
+              <img src="https://www.securityweek.com/sites/default/files/features/Zeus-CP.png" alt="Authentic ZeuS 2.0.8.9 Botnet Control Panel" />
+            </div>
+            <div class="caption">Real ZeuS 2.0.8.9 web control panel showing active bots, operating system breakdown, and stolen log reports.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Case 2: Emotet">
+      <div class="slide-inner">
+        <header class="slide-header">
+          <h2 class="slide-title">Case 2: Emotet (2014–2021)</h2>
+        </header>
+
+        <div class="case-grid media-left">
+          <div class="case-media">
+            <div class="media-frame light-shot">
+              <img src="https://images.contentstack.io/v3/assets/blt53c99b43892c2378/blt75a88cfe6ab3cd31/6a57b4311b61be680a42b136/emotet_screenshot.png?width=2560&quality=75&format=auto" alt="Authentic infected Emotet Word document prompting user to click Enable Content" />
+            </div>
+            <div class="caption">Real Emotet Word attachment sent inside stolen Outlook threads to convince coworkers to click Enable Content.</div>
+          </div>
+
+          <div class="case-info">
+            <div>
+              <div class="big-num tabular">1.6 million</div>
+              <div class="big-lbl">Infected computers worldwide at peak (U.S. DOJ, 2021)</div>
+            </div>
+
+            <div class="case-body">
+              <p>Emotet started as a banking Trojan and later became a downloader service for other criminal groups. Once it compromised a PC, it scraped real Outlook conversations and sent replies with infected Word files attached.</p>
+              <p>In January 2021, law enforcement across eight countries seized its servers from the inside and pushed an automatic uninstall update to victims.</p>
+            </div>
+
+            <div class="fact-metric-strip">
+              <div class="fact-metric-num tabular">Up to $1M</div>
+              <p class="fact-metric-text">
+                CISA estimated cleanup cost per Emotet outbreak for local government offices, mostly due to follow-on ransomware like Ryuk.
+              </p>
+            </div>
+
+            <div class="timeline-row">
+              <div><strong class="tabular">2014</strong><span>Banking Trojan</span></div>
+              <div><strong>Loader-for-hire</strong><span>Sold access to gangs</span></div>
+              <div><strong class="tabular">Jan 2021</strong><span>Auto-removal push</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Case 3: Lumma Stealer">
+      <div class="slide-inner">
+        <header class="slide-header">
+          <h2 class="slide-title">Case 3: Lumma Stealer (2022–2026)</h2>
+        </header>
+
+        <div class="case-grid media-left">
+          <div class="case-media">
+            <div class="media-frame contain">
+              <img src="https://www.malwarebytes.com/wp-content/uploads/sites/2/2025/03/clipboard-hijacker.jpg" alt="Real fake CAPTCHA instructions prompting victim to press Win+R, Ctrl+V, and Enter" />
+            </div>
+            <div class="caption">Actual fake CAPTCHA lure: clicking the page copies a hidden download command straight to the user's clipboard.</div>
+          </div>
+
+          <div class="case-info">
+            <div class="stat-pair">
+              <div>
+                <div class="big-num tabular">394,000+</div>
+                <div class="big-lbl">Windows PCs infected in two months (Mar–May 2025)</div>
+              </div>
+              <div>
+                <div class="big-num tabular">2,300</div>
+                <div class="big-lbl">Domains blocked by Microsoft, Europol, and DOJ</div>
+              </div>
+            </div>
+
+            <div class="case-body">
+              <p>Active since 2022, Lumma Stealer is sold by subscription to steal browser passwords, session cookies, Telegram data, and crypto wallets.</p>
+              <p>Fake verification pages trick visitors into pressing <span class="code-inline">Win + R</span>, pasting with <span class="code-inline">Ctrl + V</span>, and hitting <span class="code-inline">Enter</span>, which downloads Lumma directly into memory.</p>
+            </div>
+
+            <div class="fact-update-card">
+              <div class="fact-update-head">Still active in 2026</div>
+              <p class="fact-update-text">
+                Even after the May 2025 takedown, new variants returned in early 2026, including February 2026 ClickFix campaigns asking victims to paste commands into Windows Terminal.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Five Steps to Stop Trojans">
+      <div class="slide-inner">
+        <header class="slide-header">
+          <h2 class="slide-title">Five Steps to Stop Trojans</h2>
+        </header>
+
+        <div class="s10-grid">
+          <ol class="mitigation-list">
+            <li>
+              <div>
+                <strong>Use official websites only</strong>
+                <span>Download apps from trusted sources and skip cracked programs or free activators.</span>
+              </div>
+            </li>
+            <li>
+              <div>
+                <strong>Keep your OS and browser updated</strong>
+                <span>Regular updates patch old vulnerabilities before malware can abuse them.</span>
+              </div>
+            </li>
+            <li>
+              <div>
+                <strong>Enable 2FA and use a password manager</strong>
+                <span>Move logins out of unprotected browser storage where infostealers look first.</span>
+              </div>
+            </li>
+            <li>
+              <div>
+                <strong>Keep antivirus and a firewall active</strong>
+                <span>A firewall helps catch suspicious outgoing connections to Command-and-Control servers.</span>
+              </div>
+            </li>
+            <li>
+              <div>
+                <strong>Back up files and guard your terminal</strong>
+                <span>No real website or CAPTCHA will ever ask you to paste commands into Run or Terminal.</span>
+              </div>
+            </li>
+          </ol>
+
+          <div class="s10-right">
+            <div class="media-frame">
+              <img src="https://www.yubico.com/wp-content/uploads/2022/11/6301-YK5_NFC_Laptop_touch@2x-1.jpg" alt="Hardware 2FA security key plugged into a laptop" />
+            </div>
+            <div class="fact-tip">
+              <div class="fact-tip-title">Why separate vaults and 2FA matter</div>
+              <p class="fact-tip-text">
+                Infostealers like Lumma aim straight for browser password files and active session cookies. A dedicated password manager plus app or hardware 2FA limits the damage even if a slip happens.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="Thank you for your attention">
+      <div class="slide-inner">
+        <div class="s11-grid">
+          <div class="s11-left">
+            <h2 class="s11-title">Thank you for your attention!</h2>
+          </div>
+
+          <div class="s11-gallery">
+            <div class="s11-photo-card">
+              <div class="media-frame">
+                <img src="https://i.redd.it/favc4d9tna381.jpg" alt="Mykonos Vase circa 670 BC, the oldest known depiction of the Trojan Horse" />
+              </div>
+              <div class="caption">The Mykonos Vase (c. 670 BC), the oldest known depiction of the Trojan Horse.</div>
+            </div>
+            <div class="s11-photo-card">
+              <div class="media-frame">
+                <img src="https://images.presentationgo.com/2025/06/cybersecurity-lock-symbol.jpg" alt="Digital security padlock" />
+              </div>
+              <div class="caption">From ancient Troy to modern cybersecurity.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide" data-title="References">
+      <div class="slide-inner">
+        <header class="slide-header">
+          <h2 class="slide-title">References</h2>
+        </header>
+
+        <div class="ref-wrap">
+          <ol class="ref-list">
+            <li>Emotet Botnet Disrupted in International Cyber Operation [Electronic resource] // U.S. Department of Justice. – 2021. – Mode of access: <a href="https://www.justice.gov/archives/opa/pr/emotet-botnet-disrupted-international-cyber-operation" target="_blank">https://www.justice.gov/archives/opa/pr/emotet-botnet-disrupted-international-cyber-operation</a>. – Date of access: 25.11.2026.</li>
+            <li>Emotet Malware: Cybersecurity Advisory AA20-280A [Electronic resource] // Cybersecurity and Infrastructure Security Agency (CISA). – 2020. – Mode of access: <a href="https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-280a" target="_blank">https://www.cisa.gov/news-events/cybersecurity-advisories/aa20-280a</a>. – Date of access: 25.11.2026.</li>
+            <li>Europol and Microsoft disrupt world's largest infostealer Lumma [Electronic resource] // Europol. – 2025. – Mode of access: <a href="https://www.europol.europa.eu/media-press/newsroom/news/europol-and-microsoft-disrupt-world%E2%80%99s-largest-infostealer-lumma" target="_blank">https://www.europol.europa.eu/media-press/newsroom/news/europol-and-microsoft-disrupt-world%E2%80%99s-largest-infostealer-lumma</a>. – Date of access: 25.11.2026.</li>
+            <li>Lumma Stealer: How It Spreads, What It Steals [Electronic resource] // Brandefense Knowledge Hub. – 2026. – Mode of access: <a href="https://brandefense.io/knowledge-hub/malware/lumma-stealer/" target="_blank">https://brandefense.io/knowledge-hub/malware/lumma-stealer/</a>. – Date of access: 25.11.2026.</li>
+            <li>Masada, S. Disrupting Lumma Stealer: Microsoft leads global action against favored cybercrime tool [Electronic resource] // Microsoft On the Issues. – 2025. – Mode of access: <a href="https://blogs.microsoft.com/on-the-issues/2025/05/21/microsoft-leads-global-action-against-favored-cybercrime-tool/" target="_blank">https://blogs.microsoft.com/on-the-issues/2025/05/21/microsoft-leads-global-action-against-favored-cybercrime-tool/</a>. – Date of access: 25.11.2026.</li>
+            <li>Moore, T. Introducing the Economics of Cybersecurity: Principles and Policy [Electronic resource] // Brown University. – Mode of access: <a href="https://cs.brown.edu/courses/cs180/sources/lec27/Moore.pdf" target="_blank">https://cs.brown.edu/courses/cs180/sources/lec27/Moore.pdf</a>. – Date of access: 25.11.2026.</li>
+            <li>Obfuscated Files or Information, Technique T1027 [Electronic resource] // MITRE ATT&amp;CK. – Mode of access: <a href="https://attack.mitre.org/techniques/T1027/" target="_blank">https://attack.mitre.org/techniques/T1027/</a>. – Date of access: 25.11.2026.</li>
+            <li>SP 800-83 Rev. 1, Guide to Malware Incident Prevention and Handling for Desktops and Laptops [Electronic resource] // National Institute of Standards and Technology (NIST). – 2013. – Mode of access: <a href="https://csrc.nist.gov/pubs/sp/800/83/r1/final" target="_blank">https://csrc.nist.gov/pubs/sp/800/83/r1/final</a>. – Date of access: 25.11.2026.</li>
+            <li>What Is Zeus Trojan? Zbot Malware Defined [Electronic resource] // Proofpoint Threat Reference. – Mode of access: <a href="https://www.proofpoint.com/us/threat-reference/zeus-trojan-zbot" target="_blank">https://www.proofpoint.com/us/threat-reference/zeus-trojan-zbot</a>. – Date of access: 25.11.2026.</li>
+            <li>World's most dangerous malware EMOTET disrupted through global action [Electronic resource] // Europol. – 2021. – Mode of access: <a href="https://www.europol.europa.eu/media-press/newsroom/news/world%E2%80%99s-most-dangerous-malware-emotet-disrupted-through-global-action" target="_blank">https://www.europol.europa.eu/media-press/newsroom/news/world%E2%80%99s-most-dangerous-malware-emotet-disrupted-through-global-action</a>. – Date of access: 25.11.2026.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="bottom-bar">
+    <div>
+      <span id="timerReadout" class="timer-readout tabular">00:00 / 09:00</span>
+    </div>
+    <div class="bar-controls">
+      <span class="slide-num tabular" id="slideNum">01 / 12</span>
+      <button class="bar-btn" id="prevBtn" disabled>Prev</button>
+      <button class="bar-btn" id="nextBtn">Next</button>
+      <button class="bar-btn" id="fsBtn" title="Fullscreen (F)">Fullscreen</button>
+    </div>
+  </footer>
+
+  <div class="progress-line"><div class="progress-fill" id="progressFill"></div></div>
+
+  <div class="overview-modal" id="overviewModal" aria-hidden="true">
+    <div class="overview-head">
+      <h2>Jump to slide</h2>
+      <button class="bar-btn" id="closeOverview">Close (Esc)</button>
+    </div>
+    <div class="overview-grid" id="overviewGrid"></div>
+  </div>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const fsBtn = document.getElementById('fsBtn');
+    const slideNum = document.getElementById('slideNum');
+    const progressFill = document.getElementById('progressFill');
+    const overviewModal = document.getElementById('overviewModal');
+    const overviewGrid = document.getElementById('overviewGrid');
+    const closeOverview = document.getElementById('closeOverview');
+    const timerReadout = document.getElementById('timerReadout');
+
+    const s5Buttons = Array.from(document.querySelectorAll('#s5List .cat-btn'));
+    const s5Layers = Array.from(document.querySelectorAll('#s5Stage .s5-img-layer'));
+    const s5Caption = document.getElementById('s5Caption');
+    const s5Captions = [
+      'Real sandbox trace: a file disguised as <span class="code-inline">invoice_a_202.exe</span> quietly runs a hidden script and launches the Remcos Remote Access Trojan.',
+      'Real fake login overlays injected by an Android banking Trojan to imitate PayPal, Westpac, BNZ, and ANZ sign-in screens.',
+      'Actual underground Telegram listing for RedLine Stealer advertising browser password, cookie, autofill, and crypto wallet collection.',
+      'End result of a downloader attack: a LockBit ransomware note replacing the victim desktop after encrypting local files.'
+    ];
+
+    let current = 0;
+    let timerInterval = null;
+    let elapsedSeconds = 0;
+    let s5Index = 0;
+    let s5CycleId = null;
+
+    function setSlide5Item(index) {
+      s5Index = index;
+      s5Buttons.forEach((btn, i) => {
+        btn.classList.remove('active');
+        void btn.offsetWidth;
+        if (i === index) btn.classList.add('active');
+      });
+      s5Layers.forEach((layer, i) => {
+        layer.classList.toggle('show', i === index);
+      });
+      s5Caption.style.opacity = '0';
+      setTimeout(() => {
+        s5Caption.innerHTML = s5Captions[index];
+        s5Caption.style.opacity = '1';
+      }, 160);
+    }
+
+    function stopSlide5Cycle() {
+      if (s5CycleId) {
+        clearInterval(s5CycleId);
+        s5CycleId = null;
+      }
+    }
+
+    function startSlide5Cycle(startIdx) {
+      stopSlide5Cycle();
+      setSlide5Item(startIdx);
+      s5CycleId = setInterval(() => {
+        const nextIdx = (s5Index + 1) % s5Buttons.length;
+        setSlide5Item(nextIdx);
+      }, 8500);
+    }
+
+    s5Buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        btn.blur();
+        const idx = Number(btn.dataset.idx);
+        startSlide5Cycle(idx);
+      });
+    });
+
+    slides.forEach((slide, idx) => {
+      const btn = document.createElement('button');
+      btn.className = 'ov-card' + (idx === 0 ? ' current' : '');
+      btn.innerHTML = `<div class="ov-num">${String(idx + 1).padStart(2, '0')}</div><div class="ov-title">${slide.dataset.title || 'Slide ' + (idx + 1)}</div>`;
+      btn.addEventListener('click', () => {
+        goTo(idx);
+        toggleOverview(false);
+      });
+      overviewGrid.appendChild(btn);
+    });
+    const ovCards = Array.from(document.querySelectorAll('.ov-card'));
+
+    function goTo(index) {
+      if (index < 0 || index >= slides.length) return;
+      slides[current].classList.remove('active');
+      ovCards[current].classList.remove('current');
+      current = index;
+      slides[current].classList.add('active');
+      ovCards[current].classList.add('current');
+
+      slideNum.textContent = `${String(current + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
+      progressFill.style.width = `${((current + 1) / slides.length) * 100}%`;
+      prevBtn.disabled = current === 0;
+      nextBtn.disabled = current === slides.length - 1;
+
+      if (current === 4) {
+        startSlide5Cycle(0);
+      } else {
+        stopSlide5Cycle();
+      }
+    }
+
+    function toggleOverview(force) {
+      const shouldOpen = typeof force === 'boolean' ? force : !overviewModal.classList.contains('open');
+      overviewModal.classList.toggle('open', shouldOpen);
+      overviewModal.setAttribute('aria-hidden', String(!shouldOpen));
+    }
+
+    function toggleTimer() {
+      const visible = timerReadout.classList.toggle('visible');
+      if (visible && !timerInterval) {
+        timerInterval = setInterval(() => {
+          elapsedSeconds++;
+          const m = String(Math.floor(elapsedSeconds / 60)).padStart(2, '0');
+          const s = String(elapsedSeconds % 60).padStart(2, '0');
+          timerReadout.textContent = `${m}:${s} / 09:00`;
+        }, 1000);
+      } else if (!visible && timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    }
+
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    prevBtn.addEventListener('click', () => { prevBtn.blur(); goTo(current - 1); });
+    nextBtn.addEventListener('click', () => { nextBtn.blur(); goTo(current + 1); });
+    closeOverview.addEventListener('click', () => toggleOverview(false));
+    fsBtn.addEventListener('click', () => { fsBtn.blur(); toggleFullscreen(); });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && overviewModal.classList.contains('open')) {
+        toggleOverview(false);
+        return;
+      }
+      if (overviewModal.classList.contains('open')) return;
+
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+        e.preventDefault();
+        goTo(current + 1);
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        goTo(current - 1);
+      } else if (e.key.toLowerCase() === 'f') {
+        toggleFullscreen();
+      } else if (e.key.toLowerCase() === 'g') {
+        toggleOverview();
+      } else if (e.key.toLowerCase() === 't') {
+        toggleTimer();
+      }
+    });
+  </script>
+</body>
+</html>
